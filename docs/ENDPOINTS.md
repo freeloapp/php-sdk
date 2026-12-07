@@ -7,10 +7,11 @@
 
 This digest exists to give LLMs and humans fast access to endpoint semantics (use cases, behavior notes, side effects) without parsing the full spec. Regenerated from `.openapi/freelo-api.yaml` on every `composer generate`.
 
-Total endpoints: **141** across 22 tag(s).
+Total endpoints: **160** across 23 tag(s).
 
 ## Table of contents
 
+- [Clients](#clients) — 8 endpoints
 - [Comments](#comments) — 4 endpoints
 - [Custom Fields](#custom-fields) — 18 endpoints
 - [Directories](#directories) — 4 endpoints
@@ -23,16 +24,200 @@ Total endpoints: **141** across 22 tag(s).
 - [Pinned Items](#pinned-items) — 3 endpoints
 - [Project Labels](#project-labels) — 5 endpoints
 - [Project files](#project-files) — 3 endpoints
-- [Projects](#projects) — 19 endpoints
+- [Projects](#projects) — 20 endpoints
 - [Search](#search) — 1 endpoint
 - [States](#states) — 1 endpoint
-- [Subtasks](#subtasks) — 2 endpoints
-- [Task Labels](#task-labels) — 6 endpoints
-- [Tasklists](#tasklists) — 9 endpoints
-- [Tasks](#tasks) — 31 endpoints
+- [Subtasks](#subtasks) — 4 endpoints
+- [Task Labels](#task-labels) — 7 endpoints
+- [Tasklists](#tasklists) — 10 endpoints
+- [Tasks](#tasks) — 37 endpoints
 - [Time Tracking](#time-tracking) — 4 endpoints
 - [Users](#users) — 7 endpoints
 - [Work Reports](#work-reports) — 4 endpoints
+
+## Clients
+
+### `DELETE /client/{client_id}`
+
+**Delete a client**
+
+`operationId`: `deleteClient`
+
+Deletes the client and removes it from all its projects; the projects stay.
+
+**Behavior notes:**
+- When the client is assigned to a project the user cannot see, it cannot be deleted — returns 403 with `error: client_used_in_hidden_projects`.
+- The removal from projects does not change their `date_edited_at`.
+
+**Responses:**
+
+- `200` — Client deleted _(schema: `SuccessResponse`)_
+- `403` — The user cannot access this client, or the client is assigned to projects the user cannot see
+- `404` — Client not found _(schema: `ErrorResponse`)_
+
+---
+
+### `GET /client/{client_id}`
+
+**Get client detail**
+
+`operationId`: `getClient`
+
+**Responses:**
+
+- `200` — Client detail _(schema: `Client`)_
+- `403` — The user cannot access this client _(schema: `ErrorResponse`)_
+- `404` — Client not found _(schema: `ErrorResponse`)_
+
+---
+
+### `PATCH /client/{client_id}`
+
+**Update a client**
+
+`operationId`: `updateClient`
+
+Partial update: only sent fields change, `null` clears a field.
+
+**Behavior notes:**
+- The client must keep `name` or `company`, otherwise 400.
+- When the client is assigned to a project the user cannot see, the client cannot be changed — returns 403 with `error: client_used_in_hidden_projects` and `hidden_projects_count`. `GET /client/{client_id}/projects` shows the visible part.
+- A collision with another client of the same owner returns 409 (see `POST /clients`).
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `ClientInput`
+
+**Responses:**
+
+- `200` — Client updated _(schema: `Client`)_
+- `400` — Invalid request body, or the client would have neither `name` nor `company` _(schema: `ErrorResponse`)_
+- `403` — The user cannot access this client, or the client is assigned to projects the user cannot see
+- `404` — Client not found _(schema: `ErrorResponse`)_
+- `409` — A client with the same e-mail and company ID already exists _(schema: `ClientAlreadyExistsError`)_
+
+---
+
+### `GET /client/{client_id}/projects`
+
+**Get projects of a client**
+
+`operationId`: `getClientProjects`
+
+Projects (active, archived and templates) the client is assigned to. Only projects the user can see are listed; `total_count` and `is_complete` tell whether the list is complete.
+
+**Use cases:**
+- Checking where a client is used before changing or deleting it
+
+**Parameters:**
+
+- `client_id` [path, required] (integer)
+
+**Responses:**
+
+- `200` — Projects of the client _(schema: `ClientProjects`)_
+- `403` — The user cannot access this client _(schema: `ErrorResponse`)_
+- `404` — Client not found _(schema: `ErrorResponse`)_
+
+---
+
+### `GET /clients`
+
+**Get clients**
+
+`operationId`: `getClients`
+
+Paginated list of clients the user can work with: clients the user owns and clients owned by users in whose (not deleted) projects the user is a project manager.
+
+**Use cases:**
+- Picking a client to assign to a project
+- Syncing clients with a CRM or invoicing tool
+
+**Parameters:**
+
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+
+**Responses:**
+
+- `200` — Paginated clients
+- `400` — Negative page number _(schema: `ErrorResponse`)_
+
+---
+
+### `POST /clients`
+
+**Create a client**
+
+`operationId`: `createClient`
+
+Creates a client owned by the authenticated user. To assign it to a project, call `PUT /project/{project_id}/client`.
+
+**Behavior notes:**
+- `name` or `company` is required (after trimming).
+- A client with the same `email` and `company_id` (or the same `email` and no `company_id`) already owned by the user returns 409 with `existing_client_id`. Clients without an e-mail never collide.
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `ClientInput`
+
+**Responses:**
+
+- `201` — Client created _(schema: `Client`)_
+- `400` — Invalid request body, or neither `name` nor `company` filled _(schema: `ErrorResponse`)_
+- `409` — A client with the same e-mail and company ID already exists _(schema: `ClientAlreadyExistsError`)_
+
+---
+
+### `DELETE /project/{project_id}/client`
+
+**Remove the client from a project**
+
+`operationId`: `removeProjectClient`
+
+Removes the client from the project; the client itself stays. Requires the right to edit the project.
+
+**Responses:**
+
+- `200` — Client removed _(schema: `SuccessResponse`)_
+- `402` — The plan of the project owner has expired _(schema: `ErrorResponse`)_
+- `403` — No right to edit the project _(schema: `ErrorResponse`)_
+- `404` — Project not found _(schema: `ErrorResponse`)_
+
+---
+
+### `PUT /project/{project_id}/client`
+
+**Assign a client to a project**
+
+`operationId`: `setProjectClient`
+
+Sets or replaces the client of the project. Requires the right to edit the project. The client must be accessible to the user and owned by the project owner or by a project manager of the owner's projects.
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `object`
+- Properties:
+    - `client_id` **required** (integer)
+
+**Responses:**
+
+- `200` — Client assigned _(schema: `SuccessResponse`)_
+- `400` — Invalid request body _(schema: `ErrorResponse`)_
+- `402` — The plan of the project owner has expired _(schema: `ErrorResponse`)_
+- `403` — No right to edit the project, or the client cannot be used for it _(schema: `ErrorResponse`)_
+- `404` — Project or client not found _(schema: `ErrorResponse`)_
+
+---
 
 ## Comments
 
@@ -60,8 +245,8 @@ Global comment feed across all accessible projects / tasks / files / docs / link
 - `type` [query] (string enum: all|task|document|file|link) — Comment type
 - `order_by` [query] (string enum: date_add|date_edited_at)
 - `order` [query] (string enum: asc|desc)
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -106,7 +291,7 @@ Overwrites the text and / or attachments of an existing comment.
 - Updating a status comment with new info
 
 **Behavior notes:**
-- `files` replaces the full attachment set — pass the complete list of file UUIDs you want attached, not a delta.
+- Inline files follow `content` whether or not `files` is sent: a file whose anchor stays (as read back, or as a new `data-freelo-uuid` anchor) is kept or attached, a file whose anchor is removed is archived. Plain attachments are kept without `files`; with `files` they are replaced by exactly that list (`[]` removes them all). Pass the complete list, not a delta.
 - Files can also be attached inline via a `<a data-freelo-uuid="{file_uuid}">…</a>` anchor in `content` (see `POST /task/{id}/comments`). Use one mechanism per file, never both for the same UUID.
 - Files already attached to this comment may be listed again. Any other file must be your own fresh upload — a reused, foreign, unknown or archived-attachment UUID returns **400** and the comment is left unchanged.
 - ACL: only the comment's author can edit (or project owner / commander depending on role rules). Otherwise 404 `NotFoundException` is returned (not 403, to avoid leaking the existence of inaccessible comments).
@@ -124,7 +309,7 @@ _Request body (required)_
 - Schema: `object`
 - Properties:
     - `content` **required** (string) — Comment body (HTML / plain text). Supports inline file anchors (`<a data-freelo-uuid="{file_uuid}">…</a>`) and user mentions — see `POST /task/{id}/comments`.
-    - `files` (array<FileUpload>) — Files to attach as plain attachments (not placed inline in the body). Replaces the full attachment set. Use one mechanism per file — do not also embed the same UUID in `content`.
+    - `files` (array<FileUpload>) — Files to attach as plain attachments (not placed inline in the body). The complete list of plain attachments; omit it to keep them. Inline files follow `content` either way. Use one mechanism per file — do not also embed the same UUID in `content`.
     - `notify_author` (boolean) — When true, the authenticated caller (the action author) is kept in the notification recipients even though they triggered the action. Useful for automations acting under your own token. Only takes effect if you are otherwise a subscriber/worker/tracking user of the target.
 
 **Responses:**
@@ -900,13 +1085,13 @@ Paginated activity feed across projects, tasks, users, and event types the calle
 
 - `projects_ids[]` [query] (array<integer>)
 - `users_ids[]` [query] (array<integer>)
-- `events_types[]` [query] (array<string>)
+- `events_types[]` [query] (array<string>) — Values from `GET /events-types`. **Planned:** an unknown type is silently dropped today (with none left the type filter is not applied and all types are returned); it will return `400`.
 - `order` [query] (string enum: asc|desc)
 - `date_range[date_from]` [query] (string<date>)
 - `date_range[date_to]` [query] (string<date>)
 - `tasks_ids[]` [query] (array<integer>)
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -945,8 +1130,8 @@ Global listing of **all four types of project assets** — directories, links, f
 - `type` [query] (string enum: directory|link|file|document)
 - `directory_uuid` [query] (string) — Lists only the direct items of this directory; `root` lists the items in the project root. Requires exactly one `projects_ids[]`.
 - `search` [query] (string) — Case- and accent-insensitive substring of the item `name`; for a file its caption, or `original_filename` when the caption is empty. At most 255 characters.
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -1058,11 +1243,18 @@ Streams the raw file content (any MIME type) identified by UUID. ACL-checked: th
 
 `operationId`: `getIssuedInvoiceDetail`
 
-Full detail of a single issued invoice — total amount, currency, period, linked project, and metadata.
+Detail of a single invoice — total price and minutes (sums of its items), currency, note,
+the attached external invoice (`subject`), and the items with the work report rows they bill.
+The rows are a snapshot taken when the invoice was created; each carries its `project` (`id` is `null`
+when the project has been deleted, `name` is the snapshot).
 
 **Use cases:**
-- Opening an invoice in the billing UI
+- Showing an invoice with its items and billed work
 - Fetching metadata to pre-fill an external accounting entry
+
+**Behavior notes:**
+- Only the invoice's author can read it; other users get `404`.
+- Unlike `GET /issued-invoices`, the invoice state is not checked: the author also gets deleted and not yet issued invoices, and the response has no state field. The work reports of a deleted invoice are uninvoiced again.
 
 **Parameters:**
 
@@ -1076,20 +1268,22 @@ Full detail of a single issued invoice — total amount, currency, period, linke
 
 ### `POST /issued-invoice/{invoice_id}/mark-as-invoiced`
 
-**Mark invoice as actually invoiced (via external app)**
+**Attach an external invoice (URL + subject)**
 
 `operationId`: `markAsInvoiced`
 
-Records that an external invoicing tool (Fakturoid, iDoklad, etc.) has issued the real invoice. Associates the invoice with the external URL + subject and freezes the underlying work reports so they can't be edited or re-billed.
+Stores the link and subject of the invoice issued in an external tool (Fakturoid, iDoklad, etc.)
+on the Freelo invoice. Work reports are not changed: the work reports assigned to the invoice's
+items are invoiced already when the invoice is issued in Freelo.
 
 **Use cases:**
-- After creating an invoice in an external accounting tool, close the loop in Freelo
-- Prevent accidental re-invoicing of already billed work
+- After creating an invoice in an external accounting tool, link it from Freelo
 
 **Behavior notes (non-obvious):**
-- This action is **not reversible** via API. Once marked, the underlying work reports are effectively frozen — edit / delete calls on those reports may be refused.
-- `url` is stored verbatim; it should point to the external invoice detail.
-- `subject` is the display title shown in Freelo's billing UI.
+- Calling it again overwrites the URL and subject of the first attached external invoice, including one created by the Fakturoid/iDoklad integration in the app. The attached link cannot be removed via API.
+- `url` is returned as `subject.invoice_url`; it should point to the external invoice detail.
+- `subject` is returned as `subject.company_name`.
+- Only the invoice's author can call it; other users get `404`. The invoice state is not checked, so a deleted or not yet issued invoice of the author is accepted too.
 
 **Parameters:**
 
@@ -1107,7 +1301,7 @@ _Request body (required)_
 
 **Responses:**
 
-- `200` — Invoice marked _(schema: `IssuedInvoiceDetail`)_
+- `200` — Invoice detail with the attached external invoice _(schema: `IssuedInvoiceDetail`)_
 
 ---
 
@@ -1121,11 +1315,12 @@ Streams a **CSV download** of all work reports included in the invoice. Content-
 
 **Use cases:**
 - Attaching the work-report backup to a physical invoice
-- Manual review before marking invoiced
+- Manual review of an invoice
 
 **Behavior notes:**
 - This is a file download — the body is not JSON. Response framework sets a Content-Disposition header with a server-chosen filename.
 - For programmatic access prefer `/reports-json` which returns structured data.
+- The invoice state is not checked: deleted and not yet issued invoices are exported too.
 
 **Parameters:**
 
@@ -1143,11 +1338,18 @@ Streams a **CSV download** of all work reports included in the invoice. Content-
 
 `operationId`: `getIssuedInvoiceReportsJson`
 
-Returns the work reports composing the invoice as a JSON array — programmatic equivalent of the `/reports` CSV endpoint.
+Returns the invoice's work report rows as a JSON array — programmatic equivalent of the `/reports` CSV endpoint.
+The rows are a snapshot of the work reports taken when the invoice was created, not the work reports themselves.
 
 **Use cases:**
 - Feeding invoice data into an external accounting or BI system
-- Rendering a detail breakdown in a custom UI
+- Mapping invoice rows to projects (`project.id`)
+
+**Behavior notes:**
+- Returns all rows of the invoice, including rows not assigned to any item. Rows have no state and no item ID.
+- Only rows assigned to an item are invoiced (once the invoice is issued). A row that is not in the detail's `inv_items[].reports[]` is not invoiced and its work report stays uninvoiced. To get the invoiced rows, match `id` with `inv_items[].reports[].id` from `GET /issued-invoice/{invoice_id}`.
+- `work_report_id` is the original work report, or `null` when it has been deleted.
+- Only the invoice's author can read it; other users get `404`. The invoice state is not checked: deleted and not yet issued invoices are returned too.
 
 **Parameters:**
 
@@ -1165,23 +1367,28 @@ Returns the work reports composing the invoice as a JSON array — programmatic 
 
 `operationId`: `getIssuedInvoices`
 
-Returns a paginated list of invoice draft groups ("issued invoices") — each representing a set of work reports grouped for billing on a project in a date range.
+Returns a paginated list of issued invoices created by the caller, newest first.
+
+An invoice has no `project_id` and can cover several projects; each item in `inv_items` usually
+covers one. The project of each row (`project.id`) is in the detail (`/issued-invoice/{invoice_id}`) and in
+`/issued-invoice/{invoice_id}/reports-json`.
 
 **Use cases:**
-- Displaying an invoicing queue in a client-facing UI
-- Exporting unbilled-but-ready batches to an external accounting tool
+- Overview of issued invoices
+- Syncing invoices to an accounting tool or CRM
 
 **Behavior notes:**
-- Scope: only invoices from projects the caller has billing access to.
-- Filtering by `date_range` narrows to invoices whose reporting period overlaps the range (not by `date_issued`).
+- Scope: only issued invoices whose author is the caller. Invoices created by other users are not returned, even on projects the caller owns or manages.
+- `date_range` filters by the invoice's `date_add` (when the invoice draft was created), not by the dates of its work reports. Both days are inclusive: `date_range[date_to]` includes invoices created at any time that day.
+- `projects_ids[]` returns the whole invoice when at least one of its work report rows belongs to one of the projects (including rows not assigned to any item).
 
 **Parameters:**
 
-- `date_range[date_from]` [query] (string<date>)
-- `date_range[date_to]` [query] (string<date>)
+- `date_range[date_from]` [query] (string<date>) — Invoices with `date_add` on or after this day.
+- `date_range[date_to]` [query] (string<date>) — Invoices with `date_add` on or before this day (the whole day is included).
 - `projects_ids[]` [query] (array<integer>)
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -1375,10 +1582,10 @@ Updates an existing note's title (`name`) and / or body (`content`).
 | Request | Result |
 |---|---|
 | `name` only (no `content` key) | Only the title changes; body and attachments stay as they are. |
-| `content` without `files` | The body is replaced; current attachments are kept with their captions. |
-| `content` with `files` | `files` is the **complete** list of attachments — attached files not listed are removed. Already attached files may be listed again. |
-| `content` with `files: []` | The body is replaced and **all attachments are removed**. Omit `files` to keep them. |
-| `content: null` | The body is cleared. Attachments follow the same rules as above (kept without `files`, replaced with `files`). |
+| `content` without `files` | The body is replaced. Inline files follow it: a file whose anchor stays is kept, a file whose anchor is removed is archived. Plain attachments are kept with their captions. |
+| `content` with `files` | `files` is the **complete** list of plain attachments — attached files neither listed nor anchored in `content` are removed. Already attached files may be listed again. |
+| `content` with `files: []` | The body is replaced; plain attachments are removed, files anchored in `content` stay. |
+| `content: null` | The body is cleared, so its inline files are archived; plain attachments are kept without `files` and replaced with `files`. |
 | `files` without `content` | Rejected with 400 — send the current `content` to keep it. |
 
 Files can also be attached inline via `<a data-freelo-uuid="{file_uuid}">caption</a>` in `content`.
@@ -1397,7 +1604,7 @@ _Request body (required)_
 - Properties:
     - `name` **required** (string)
     - `content` (string) — New body. Omit it to change only the title. Supports inline file anchors.
-    - `files` (array<FileUpload>) — Complete list of the note's attachments; requires `content`. Omit to keep the current attachments.
+    - `files` (array<FileUpload>) — Complete list of the note's plain attachments; requires `content`. Omit to keep them. Inline files follow `content`.
     - `notify_author` (boolean) — When true, the authenticated caller (the action author) is kept in the notification recipients even though they triggered the action. Useful for automations acting under your own token. Only takes effect if you are otherwise a subscriber/worker/tracking user of the target.
 
 **Responses:**
@@ -1479,8 +1686,8 @@ Paginated list of notifications addressed to the authenticated caller.
 - `order` [query] (string enum: asc|desc)
 - `notifications_types[]` [query] (array<string>)
 - `is_only_unread` [query] (integer enum: 0|1) — Only return unread notifications. Pass `1` to enable, `0` to disable — string values like `true`/`false` are not accepted and silently fall back to the default.
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -1945,8 +2152,8 @@ Paginated collection of all projects the authenticated user can see — both own
 - `users_ids[]` [query] (array<integer>) — Filter by project owner IDs
 - `created_in_range[date_from]` [query] (string<date>)
 - `created_in_range[date_to]` [query] (string<date>)
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -1974,8 +2181,8 @@ Paginated list of projects the authenticated user can see that are in the **arch
 
 **Parameters:**
 
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -1998,12 +2205,13 @@ Paginated list of active projects where the authenticated user is a worker — i
 
 **Behavior notes:**
 - Returns only **active** projects. Archived invited projects do not appear here.
+- `minutes` and `cost` of the project and its tasklists depend on the caller: the project owner and commanders get the total of all work reports; other users get the sum of their own work reports and the reports shared with them; users not allowed to see work reports (e.g. guests) get `0`. For a caller who is not a commander, the project values are the sum of the returned tasklists.
 - Ordering and filtering parameters are **not** accepted — only pagination.
 
 **Parameters:**
 
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -2025,10 +2233,11 @@ Clones a project template (state_id=3) into a brand-new active project, copying 
 - Kick-starting recurring engagements
 
 **Behavior notes (non-obvious):**
-- `currency_iso` is optional — if omitted, the server derives it from the caller's locale (CZ → CZK, EN → USD, etc.) via `LanguageCurrencyMapper`. Pass it explicitly if you need a predictable result.
+- `currency_iso` is optional — if omitted, the new project takes the template's currency. A project's currency cannot be changed later.
 - `project_owner_id` defaults to the authenticated caller if not provided. The user must be owner-eligible; otherwise `400 InvalidArgumentException`.
-- `preset_date_from` shifts any "relative" due dates defined in the template (e.g. "+3 days") to absolute dates anchored at this value.
-- `users_ids` is a list of users **from the template's member list** you want to carry over as invitees; it is validated against the template's membership, not arbitrary user IDs.
+- `preset_date_from` anchors every due date of the template's tasks: each moves by its offset from the task's creation date. There are no fixed dates. If omitted, dates are anchored to today.
+- `layout` (top-level) sets the new project's default view. If omitted, the template's view is kept.
+- `users_ids` is a list of users **from the template's member list** you want to carry over as invitees; IDs of anyone else are silently ignored. `invite_all_workers: true` invites every template member (ignored when `users_ids` is given). The author and the owner are always members.
 - `name` defaults to the template's name (often with a suffix applied in front-end flows) — pass it to override.
 
 **Parameters:**
@@ -2044,10 +2253,11 @@ _Request body (required)_
 - Properties:
     - `name` (string)
     - `project_owner_id` (integer)
-    - `currency_iso` (string enum: CZK|EUR|USD)
-    - `preset_date_from` (string<date>) — Date to set floating due dates in templates
-    - `general_settings` (object)
-    - `users_ids` (array<integer>) — Users from template to invite
+    - `currency_iso` (string enum: CZK|EUR|USD) — Currency of the new project (default the template's); cannot be changed later
+    - `preset_date_from` (string<date>) — Date the template's task due dates are anchored to (default today)
+    - `layout` (string enum: rows|kanban|table|timeline|mind_map) — Default view of the new project (default the template's)
+    - `users_ids` (array<integer>) — Template members to invite
+    - `invite_all_workers` (boolean) — Invite every template member (ignored when users_ids is given)
 
 **Responses:**
 
@@ -2365,16 +2575,64 @@ Paginated list of all users (workers + owner + guests) assigned to the given pro
 **Behavior notes:**
 - Returns basic user data only — it is **not** filtered by ACL-tasklist membership (a worker assigned only to some tasklists still appears in the full list).
 - Deleted (former) workers do not appear.
+- `hour_rate` is the worker's hourly rate in this project. The project owner and commanders see every
+  worker's rate; other callers see only their own and `null` for everyone else.
 
 **Parameters:**
 
 - `project_id` [path, required] (integer)
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
 - `200` — Successful response
+
+---
+
+### `POST /project/{project_id}/workers/{user_id}/hour-rate`
+
+**Set project worker hour rate**
+
+`operationId`: `setProjectWorkerHourRate`
+
+Sets, locks or removes the hourly rate of one user in one project — the same setting as the hourly rate
+field and the "user cannot change it" checkbox in the project's Users section.
+
+**Use cases:**
+- Setting rates for project members without clicking through every project and user in the UI
+
+**Behavior notes:**
+- The rate is stored in the **project currency**; `hour_rate` is in minor currency units (`150000` = 1500.00).
+- Send `hour_rate: null` to remove the rate; this also removes the lock. `is_fixed: true` together with
+  `hour_rate: null` is rejected with 400.
+- `is_fixed` is optional. When omitted, the current lock is kept (`false` for a user without a rate).
+- The rate applies **only to future work reports**. Existing work reports keep their stored cost and are
+  not recalculated — use `POST /work-reports/{work_report_id}` to change them.
+- Only the project owner and project commanders may set rates. A commander cannot change the owner's rate.
+- The user must already be a member of the project; no membership is created.
+
+**Parameters:**
+
+- `project_id` [path, required] (integer)
+- `user_id` [path, required] (integer)
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `object`
+- Properties:
+    - `hour_rate` **required** () — Amount in minor currency units of the project currency (`150000` = 1500.00), or `null` to remove the rate.
+    - `is_fixed` (boolean) — When `true`, the user cannot change the rate themselves.
+
+**Responses:**
+
+- `200` — Hour rate after the change
+- `400` — Invalid `hour_rate` (negative, not a whole number of minor units, missing), invalid `is_fixed`, `is_fixed: true` with `hour_rate: null`, or the user is not a member of the project
+- `403` — The caller is not the project owner or a project commander, or a commander tried to change the owner's rate
+- `404` — Project not found or not visible to the caller, or the user does not exist
 
 ---
 
@@ -2437,6 +2695,8 @@ _Request body (required)_
     - `currency_iso` **required** (string enum: CZK|EUR|USD) — Currency used for budgets and invoicing in this project. Cannot be changed afterwards.
     - `due_date` (string<date>) — Project deadline as a calendar date (`YYYY-MM-DD`). The project deadline has no time-of-day component.
     - `project_owner_id` (integer) — ID of user assigned as owner. Must be an owner-eligible user in the caller's account. If omitted, the authenticated caller becomes the owner.
+    - `color` (string enum: #77787a|#15acc0|#367fee|#10aa40|#f2830b|#ca3e99|#9235e4|#e9483a|#e3b51e) — Project color (hex, case-insensitive). A value outside the palette fails with `400`. The legacy `#ffffff` is still accepted and stored as the default gray.
+    - `icon` (string enum: folder-simple|star-four|book|nut|spade|club|diamond|heart|shield|cactus|ghost|fire-simple|lightning|moon|rocket-launch|sailboat|yin-yang|lightbulb|first-aid|balloon|gavel|clover|hexagon|map-pin|atom|avocado|butterfly) — Project icon name. A value outside the list fails with `400`.
 
 **Responses:**
 
@@ -2470,8 +2730,8 @@ Paginated list of **project templates** (projects in state 3 — template) the c
 - `users_ids[]` [query] (array<integer>)
 - `created_in_range[date_from]` [query] (string<date>)
 - `created_in_range[date_to]` [query] (string<date>)
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -2500,11 +2760,11 @@ Paginated list of projects where the given `user_id` is the **owner**, intersect
 **Parameters:**
 
 - `user_id` [path, required] (integer)
-- `states_ids[]` [query] (array<integer enum: 1|2|3>) — States: 1=active, 2=archived, 3=template
+- `states_ids[]` [query] (array<integer enum: 1|2|3>) — States: 1=active, 2=archived, 3=template. **Planned:** any other state is silently dropped today (with none left the default active + template applies); it will return `400`.
 - `order_by` [query] (string enum: name|date_add|date_edited_at)
 - `order` [query] (string enum: asc|desc)
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -2652,14 +2912,19 @@ Paginated list of subtasks ("taskchecks") under the given task. Subtasks come in
 - Iterating subtasks for completion reporting
 
 **Behavior notes:**
-- Use the `states_ids[]` filter (if supported by the schema) to narrow by active / finished subtasks.
+- Active subtasks come first in their user-defined order, finished ones after them.
+- Use the `states_ids[]` filter to narrow by active / finished subtasks.
 - Subtasks returned are ACL-filtered by the parent task's tasklist rules.
+- The order is changed with `PUT /task/{task_id}/subtasks/order` (all at once),
+  `PUT /task/{task_id}/position` (a smart subtask, `type: subtask`) or
+  `PUT /taskcheck/{taskcheck_id}/position` (a checklist item, `type: taskcheck`).
 
 **Parameters:**
 
 - `task_id` [path, required] (integer)
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `states_ids[]` [query] (array<integer enum: 1|5>) — Only subtasks in these states, `1` = active, `5` = finished. Default is both.
 
 **Responses:**
 
@@ -2680,6 +2945,7 @@ Creates a subtask under the given task. The endpoint automatically picks the bes
 - If the parent task is not eligible for smart taskchecks (e.g. it's a multi-project parent, or a nested smart taskcheck), the code catches `SmartTaskcheckCanNotBeCreatedException` and silently falls back to creating a **simple taskcheck** (a checkbox item with just a name). The body you sent may be partially discarded in that case — extra fields like `worker`, `due_date`, `tracking_users_ids` are ignored for simple taskchecks.
 - `tracking_users_ids` is **ACL-filtered** — user IDs without access to the parent task's tasklist are silently removed from the set via `ITrackingUsersIdsPrepender::prependWithAcl()`.
 - If you need deterministic smart-taskcheck creation, verify the parent task's eligibility first (e.g. make sure it's not already a taskcheck itself).
+- A new subtask goes last among the active subtasks, unless `position` places it elsewhere.
 
 **Parameters:**
 
@@ -2690,11 +2956,72 @@ Creates a subtask under the given task. The endpoint automatically picks the bes
 _Request body (required)_
 
 - Content-Type: `application/json`
-- Schema: `SubtaskCreate`
+- Schema: `SubtaskCreateWithPosition`
 
 **Responses:**
 
 - `200` — Subtask created _(schema: `SubtaskCreated`)_
+- `400` — Invalid body, e.g. `position` lower than 1 _(schema: `ErrorResponse`)_
+- `409` — The parent task is already on the deepest subtask level (subtasks nest at most 2 levels deep) _(schema: `ErrorResponse`)_
+
+---
+
+### `PUT /task/{task_id}/subtasks/order`
+
+**Reorder all subtasks of a task**
+
+`operationId`: `reorderSubtasks`
+
+Sets the order of the task's active subtasks at once.
+
+**Behavior notes:**
+- `subtask_ids` must list exactly the active subtasks of the task, by the `id` of
+  `GET /task/{task_id}/subtasks?states_ids[]=1` (collect it from all pages), smart subtasks and checklist
+  items alike. Finished subtasks are left out and keep their place after the active ones.
+- To move a single subtask, use `PUT /task/{task_id}/position` (smart subtask) or
+  `PUT /taskcheck/{taskcheck_id}/position` (checklist item).
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `SubtasksOrder`
+
+**Responses:**
+
+- `200` — Order saved _(schema: `SuccessResponse`)_
+- `400` — Invalid body, e.g. an empty list or more than 5000 IDs _(schema: `ErrorResponse`)_
+- `403` — Two-factor authentication required _(schema: `ErrorResponse`)_
+- `404` — Task not found or not accessible _(schema: `ErrorResponse`)_
+- `409` — `subtask_ids` contains a duplicate, an ID that is not an active subtask of the task, or misses one _(schema: `ErrorResponse`)_
+
+---
+
+### `PUT /taskcheck/{taskcheck_id}/position`
+
+**Move a checklist item to a position**
+
+`operationId`: `setTaskcheckPosition`
+
+Moves a checklist item (`type: taskcheck` in `GET /task/{task_id}/subtasks`) to the given place among the
+active subtasks of its parent, the others shift. For a smart subtask use `PUT /task/{task_id}/position`.
+`position` is the order, not the placement in the mind map.
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `SubtaskPosition`
+
+**Responses:**
+
+- `200` — Checklist item moved _(schema: `SuccessResponse`)_
+- `400` — Invalid body, e.g. `position` lower than 1 _(schema: `ErrorResponse`)_
+- `403` — Two-factor authentication required _(schema: `ErrorResponse`)_
+- `404` — Checklist item not found, deleted, or its task is not accessible _(schema: `ErrorResponse`)_
+- `409` — The checklist item is finished _(schema: `ErrorResponse`)_
 
 ---
 
@@ -2767,6 +3094,7 @@ Assigns one or more task labels to the given task. Labels can be addressed by UU
 - Name+color matching is **case-sensitive**. `"bug"` and `"Bug"` are different labels.
 - Reuse matches against **all** of the caller's labels — including ones the caller owns but has never used on a task — so name mode does not mint a duplicate of an existing unused label.
 - If you pass a UUID that doesn't match any existing label, `CannotCreateWithProvidedUuidException` is thrown.
+- A UUID is accepted only for a label the caller owns or one used in a project the caller owns or is invited to. In UUID-only mode any other label is silently skipped; in name-based mode its UUID counts as taken and the request returns 400.
 - When labels are actually added (vs. already present), a `task_labels_change` event is emitted (→ webhooks, audit log).
 - Calling with an empty array short-circuits — no event, no ACL check, 200 response.
 - Bad colors return 400 with `Unsupported color (X) provided.` using the server's color enum.
@@ -2892,6 +3220,49 @@ _Request body (required)_
 
 ---
 
+### `PATCH /task-labels/{label_uuid}`
+
+**Rename or recolor a task label**
+
+`operationId`: `editTaskLabel`
+
+Changes the name and color of an existing task label. The change shows on every task that carries the label.
+
+**Use cases:**
+- Fixing a typo in a label name
+- Keeping label colors consistent with an external system
+
+**Permissions:**
+- The owner of the label (the user who created it) can edit it.
+- Another user can edit it when the label is used in a project where that user is a commander and also the project owner or a project manager of the owner.
+- Otherwise the endpoint responds `403`.
+
+**Behavior notes (non-obvious):**
+- Both `name` and `color` are required; send the current value to keep one of them unchanged.
+- Available colors are listed by `GET /task-label-colors`.
+- Task labels cannot be deleted through the API. To replace a label on tasks, use `POST /task-labels/merge`.
+- Unknown body fields are rejected with 400.
+
+**Parameters:**
+
+- `label_uuid` [path, required] (string<uuid>)
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `TaskLabelEditRequest`
+
+**Responses:**
+
+- `200` — Successful response _(schema: `SuccessResponse`)_
+- `400` — Invalid label UUID or request body _(schema: `ErrorResponse`)_
+- `403` — The caller is not allowed to edit the label _(schema: `ErrorResponse`)_
+- `404` — Label not found _(schema: `ErrorResponse`)_
+
+---
+
 ## Tasklists
 
 ### `GET /all-tasklists`
@@ -2910,6 +3281,7 @@ Paginated list of tasklists visible to the caller, across all accessible project
 **Behavior notes:**
 - ACL is applied — tasklists the caller can't see are filtered out, even if `projects_ids[]` includes their project.
 - `states[]` restricts the returned tasklist states. When omitted (or containing no valid value) both `active` and `finished` are returned, preserving the original behavior.
+- `real_minutes_spent` and `real_cost` depend on the caller: the project owner and commanders get the total of all work reports; other users get the sum of their own work reports and the reports shared with them; users not allowed to see work reports (e.g. guests) get `0`. `budget` is returned only to the project owner and commanders (`null` otherwise).
 - Default order: `date_add asc`.
 
 **Parameters:**
@@ -2918,8 +3290,8 @@ Paginated list of tasklists visible to the caller, across all accessible project
 - `states[]` [query] (array<string enum: active|finished>) — Restrict to tasklists in the given states. Defaults to both when omitted.
 - `order_by` [query] (string enum: name|date_add|date_edited_at)
 - `order` [query] (string enum: asc|desc)
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -2983,7 +3355,7 @@ _Request body (required)_
 - Properties:
     - `name` **required** (string)
     - `budget` (string) — Currency amount (2 decimal places, no separator)
-    - `priority` (integer) — Position (order) of the tasklist within the project, 1 = first. Tasklists currently at this position or below shift down by 1 to make room. Values past the end of the list are clamped to `last + 1`. Omit to append at the end. Note: despite the name, this is positional ordering — not to be confused with task `priority_enum` (low/medium/high importance).
+    - `priority` (integer) — Position (order) of the tasklist within the project, 1 = first. Tasklists currently at this position or below shift down by 1 to make room. Values past the end of the list are clamped to `last + 1`. Omitted puts the tasklist at the top (position 1). Note: despite the name, this is positional ordering — not to be confused with task `priority_enum` (low/medium/high importance).
 
 **Responses:**
 
@@ -3030,6 +3402,7 @@ _Request body (required)_
 **Responses:**
 
 - `200` — Tasklist created
+- `404` — `template_id` is not a project template (an active or archived project is rejected too), `tasklist_id` is not an active tasklist with active tasks in that template, or the caller cannot access the template or the target.
 
 ---
 
@@ -3195,6 +3568,61 @@ _Request body (required)_
 
 ---
 
+### `POST /tasklist/{tasklist_id}/move/{project_id}`
+
+**Move tasklist to another project**
+
+`operationId`: `moveTasklist`
+
+Moves a tasklist with all its tasks into a different project.
+
+**Use cases:**
+- Handing a block of work over to another project or team
+- Re-organizing projects without recreating the tasklist
+
+**Two-step confirmation:**
+The move can be blocked by two situations. Each of them returns `409` with the details, and the move happens only once the client confirms it with a flag in a repeated request. Both flags can also be sent up front.
+1. **Multi-project task conflicts** (`conflicting_tasks`). A project can hold only one instance of a multi-project task, so the move is blocked when a task in the tasklist already has another instance in the target project (or when a moved instance's original task or another of its instances lives there). Send `resolve_multi_project_conflicts: true` to detach the conflicting instances: they are deleted from their project and the original task stays. An instance in the target project can be detached only when the caller has access to its tasklist, otherwise the move returns `403`. `user_will_lose_access` tells whether the caller loses access to a conflicting task by the move. Resolving conflicts also accepts that workers lose access (the second situation), so no further `409` follows.
+2. **Workers losing access** (`users_losing_access`). Workers whose only access in the source project is to this tasklist would lose it. Send `force_move: true` to accept it. `force_move` alone does not resolve conflicts: while conflicts exist it still returns `409` with `conflicting_tasks`.
+
+Conflicts are checked first, so a request without flags can return `409` twice before the move succeeds.
+
+**Behavior notes:**
+- Only a commander of the source project can move a tasklist, unless both projects have the same owner. Otherwise returns `403`.
+- `work_reports_action` decides what happens to existing work reports: `move_to_target_project` (default) rebinds them, `keep_on_origin_project` leaves them in the source project.
+- `custom_fields_action` controls custom-field values when the target project does not have the same custom fields — destructive options (`delete_*`) lose data; `move_to_comments_*` preserves it as a comment.
+- A tasklist can move to a project with a different currency; its currency, budget and zero-cost work reports switch to the target project's currency. Only a tasklist with work reports that have a non-zero cost returns `400`.
+- The request body is optional; without it the defaults below apply.
+
+**Parameters:**
+
+- `tasklist_id` [path, required] (integer)
+- `project_id` [path, required] (integer)
+
+**Request body:**
+
+_Request body_
+
+- Content-Type: `application/json`
+- Schema: `object`
+- Properties:
+    - `custom_fields_action` (string enum: nothing|delete_what_cant_be_keep|move_to_comments_what_cant_be_keep|delete_all|move_to_comments_all)
+    - `work_reports_action` (string enum: move_to_target_project|keep_on_origin_project)
+    - `resolve_multi_project_conflicts` (boolean) — Detach the conflicting multi-project task instances reported in `conflicting_tasks`. Also accepts that workers lose access.
+    - `force_move` (boolean) — Accept that the workers reported in `users_losing_access` lose access.
+
+**Responses:**
+
+- `200` — Successful response _(schema: `SuccessResponse`)_
+- `400` — Invalid body, the target project is the source project, or the projects use different currencies and the tasklist has work reports with a non-zero cost _(schema: `ErrorResponse`)_
+- `402` — The plan of the project owner has expired _(schema: `ErrorResponse`)_
+- `403` — No access to one of the projects, the caller is not allowed to move the tasklist, or resolving the conflicts would detach a task in a tasklist the caller cannot access _(schema: `ErrorResponse`)_
+- `404` — Tasklist or project not found _(schema: `ErrorResponse`)_
+- `409` — The move needs a confirmation flag — see the two-step confirmation above _(schema: `TasklistMoveConflictResponse`)_
+- `422` — The tasklist could not be moved _(schema: `ErrorResponse`)_
+
+---
+
 ## Tasks
 
 ### `GET /all-tasks`
@@ -3215,17 +3643,17 @@ Paginated global task search. Combines fulltext search (via Elasticsearch), stru
 - `search_query` matches **top-level tasks only** — smart subtasks and checklist items (task-checks) are excluded from the results. Use `POST /search` with `entity_type: "subtask"` / `"taskcheck"` to reach those.
 - `search_query` prefilters the task set before other filters are applied; supplying only `search_query` without any `projects_ids[]` restricts across all visible projects.
 - `with_label` is a single-value legacy alias for `with_labels[]` — when both are sent, `with_label` is merged into the array (no preemption). `with_label` is deprecated; prefer `with_labels[]`.
-- `state_id` filters by task state — omit to get tasks in all states the caller can see (typically active + finished; depends on ACL).
+- `state_id` filters by task state (`1` active, `5` finished) — omit to get tasks in all states the caller can see (typically active + finished; depends on ACL). **Planned:** any other value is ignored today (active + finished are returned); it will return `400`.
 - `no_due_date=true` returns only tasks without a due date; combining with `due_date_range` is effectively contradictory and the range is ignored.
 - `finished_overdue=true` filters for tasks finished **after** their due date — a reporting lens for delivery SLAs.
-- `worker_id` filters by assignee only (not by tracking users).
+- `worker_id` / `workers_ids[]` filter by assignee only (not by tracking users). `workers_ids[]` matches tasks assigned to any of the given workers; when both are sent, `worker_id` is added to `workers_ids[]`.
 - `my_priorities=1` returns only tasks the authenticated user has added to their priorities.
 - `priority_enum` filters by task priority level — `l` (low), `m` (medium) or `h` (high); omit to return tasks of any priority.
 
 **Parameters:**
 
 - `search_query` [query] (string) — Fulltext search query matched against the **task name only** (not descriptions, comments or files) and restricted to **top-level tasks** (subtasks and checklist items are excluded). For full-content or subtask/checklist search use `POST /search`.
-- `state_id` [query] (integer) — ID of the tasks state
+- `state_id` [query] (integer enum: 1|5) — State of the tasks: `1` active, `5` finished. **Planned:** any other value is ignored today; it will return `400`.
 - `projects_ids[]` [query] (array<integer>) — Filter tasks by project IDs. If empty, tasks from all accessible projects are returned.
 - `tasklists_ids[]` [query] (array<integer>) — Filter tasks by tasklist IDs
 - `order_by` [query] (string enum: priority|name|date_add|date_edited_at|due_date|worker|tasklist|project|priority_enum) — `priority` is the manual position of the task in its tasklist; `priority_enum` orders by priority high → medium → low (reversed for `desc`). `worker` orders by the assignee's full name, `tasklist` and `project` by the name of the task's tasklist and project. When `due_date`, tasks without a due date are always last; all-day tasks sort at the start of their day (00:00). Tasks without an assignee (`worker`) or without a priority (`priority_enum`) are always last too. Results are tie-broken by task id for stable pagination.
@@ -3240,10 +3668,11 @@ Paginated global task search. Combines fulltext search (via Elasticsearch), stru
 - `finished_date_range[date_from]` [query] (string<date>) — Filter tasks finished on or after this date
 - `finished_date_range[date_to]` [query] (string<date>) — Filter tasks finished on or before this date
 - `worker_id` [query] (integer) — Filter by worker ID
+- `workers_ids[]` [query] (array<integer>) — Filter by worker IDs — returns tasks assigned to any of the given workers. Combined with `worker_id` if both are sent.
 - `my_priorities` [query] (integer enum: 0|1) — Only tasks in the authenticated user's priorities ("my priorities"). Pass `1` to enable, `0` to disable — string values like `true`/`false` are not accepted and silently fall back to the default.
 - `priority_enum` [query] (string enum: l|m|h) — Filter by task priority level: `l` (low), `m` (medium) or `h` (high). Omit to return tasks of any priority.
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -3267,6 +3696,7 @@ Returns all **active** tasks in the specified tasklist, ordered by the requested
 **Behavior notes:**
 - Response is a flat (non-paginated) array. For very large tasklists, consider `GET /all-tasks` with filters for pagination.
 - ACL-filtered: if the tasklist is ACL-restricted and the caller has no access to it, 404.
+- `minutes` and `cost` of each task depend on the caller: the project owner and commanders get the total of all work reports; other users get the sum of their own work reports and the reports shared with them; users not allowed to see work reports (e.g. guests) get `0`. Work on smart subtasks counts towards the parent task.
 
 **Parameters:**
 
@@ -3300,6 +3730,7 @@ Creates a new task in the given tasklist. The authenticated caller becomes the t
 - Creates a `task_created` event (→ webhooks, notifications, calendar sync).
 - Files in `comment` (`files` or inline `data-freelo-uuid` anchors) are checked before the task is created: a reused, foreign or unknown upload returns **400** and no task is created.
 - `comment.files` requires a non-empty `comment.content`; files sent without it return **400** instead of being dropped.
+- **Planned:** a `comment` sent as a string instead of an object, or with an empty `content`, is silently dropped today (the task is created without a description); it will return `400`.
 
 **Parameters:**
 
@@ -3413,6 +3844,7 @@ _Request body (required)_
 
 - `200` — Task created
 - `400` — `files` that cannot be attached (see the `FileCannotBeAttached` response), or a `files[].download_url` that was refused or could not be downloaded: it must be a publicly reachable http(s) URL on port 80/443; redirects, Freelo's own servers and private or local addresses are not fetched, and the file must not exceed 1945 MiB. The error message states the cause. _(schema: `ErrorResponse`)_
+- `404` — `template_id` is not a project template (an active or archived project is rejected too), `task_id` is not an active task in that template, or the caller cannot access the template or the target.
 
 ---
 
@@ -3449,7 +3881,7 @@ Soft-deletes a task. It disappears from listings and cannot be reactivated via `
 
 `operationId`: `getTask`
 
-Returns full task detail — metadata, labels, worker, tracking users, due dates, subtasks count, time estimates, custom field values, and (for non-commanders) computed spent minutes and cost.
+Returns full task detail — metadata, labels, worker, tracking users, due dates, subtasks count, time estimates, custom field values, and spent minutes and cost.
 
 **Use cases:**
 - Opening a task in the UI
@@ -3458,7 +3890,7 @@ Returns full task detail — metadata, labels, worker, tracking users, due dates
 
 **Behavior notes (non-obvious):**
 - For multi-project tasks, the response contains a `multi_project_task` block mapping the task across its projects and may expose a `parent_task_id` if this is a subtask linked to a multi-project parent.
-- Spent minutes (`minutes`) and `cost.amount` are only included when the caller is **not** a project commander (commanders see account-wide billing elsewhere).
+- Spent `minutes` (integer) and `cost.amount` depend on the caller: the project owner and commanders get the total of all work reports; other users get the sum of their own work reports and the reports shared with them; users not allowed to see work reports (e.g. guests) get `0`.
 - Labels include labels inherited from a multi-project parent.
 - `copied_from_task` references the origin task if the task was created from a template or as a multi-project copy.
 - Inline `comments` can be sorted and limited via `comments_order` / `comments_limit`. Comments are first sorted by `date_add` in the requested direction, then the first `comments_limit` are kept — so `comments_order=desc&comments_limit=10` returns the 10 newest comments. When both params are omitted the full comment list is returned in `date_add asc` order (unchanged behavior).
@@ -3493,7 +3925,7 @@ Partially updates a task. Only the fields listed below are editable through this
 - Adjusting tracking users (add / remove / replace)
 
 **Behavior notes (non-obvious):**
-- **`worker_id` accepted as alias for `worker`:** the facade contains a make.com-compatibility HACK — if the body has `worker_id`, it is copied into `worker`. This is undocumented elsewhere but is the same field.
+- **`worker_id` accepted as alias for `worker`:** the facade contains a make.com-compatibility HACK — if the body has `worker_id`, it is copied into `worker`. This is undocumented elsewhere but is the same field. **Planned:** `worker_id: null` (or `0`) is ignored today and the worker stays — use `worker: null` to unassign; it will return `400`.
 - **Tracking users have three mutually-exclusive update shapes:**
   - `tracking_users_ids` **replaces** the full set (pass `[]` to clear all).
   - `add_tracking_users_ids` **merges** the given IDs into the current set.
@@ -3503,7 +3935,7 @@ Partially updates a task. Only the fields listed below are editable through this
 - **`description` overwrites the whole description** (upsert, no append, no history) — identical semantics to `POST /task/{task_id}/description`. Omitting the key leaves the current description untouched; the task edit and the description update run in a single transaction.
 - **`due_date` and `due_date_end` are replaced as a pair.** Sending either key sets both, and the omitted one is treated as `null`: sending only `due_date` drops the end (single-day deadline), sending only `due_date_end` turns it into a single-day deadline on that date. To change one boundary of a range, send both. Omitting both keys leaves the deadline untouched.
 - Description files are checked before anything is changed: a reused, foreign or unknown upload returns **400** and neither the task nor its description is edited. Files already attached to the description may be listed again.
-- The endpoint responds with the task's full detail (same shape as `GET /task/{id}`).
+- The endpoint responds with the task's full detail (same shape as `GET /task/{id}`, including the caller-dependent `minutes` and `cost`).
 - **`collision_mode` reschedules related tasks the same way Timeline does** in the app. Only blocking relations (`blocks` / `blocked_by`) are followed, recursively; finished tasks never move. Tasks without a due date never move either, and the change does not propagate through them to their own related tasks.
   - `none` (default): only the edited task changes.
   - `keep_gap` keeps the gaps — the start drives predecessors, the end drives successors (in whole days):
@@ -3529,7 +3961,7 @@ _Request body (required)_
 - Schema: `object`
 - Properties:
     - `name` (string)
-    - `description` (object) — Task description as an object, identical to the POST /task/{task_id}/description request body. Files are downloaded from download_url, attached to the description, and the description file set is reconciled (files no longer present are archived).
+    - `description` (object) — Task description as an object, identical to the POST /task/{task_id}/description request body. Files are downloaded from download_url, attached to the description, and the description file set is reconciled (files no longer present are archived). Inline files follow the content: an anchor kept keeps its file, an anchor removed archives it. Plain attachments are kept without `files` and replaced by the list with `files`.
     - `due_date` (string<date-time>) — Naive ISO8601 timestamp in Europe/Prague timezone (no offset). See "Timestamp Format" in API description. Send `null` (with `due_date_end`) to clear the deadline.
     - `due_date_end` (string<date-time>) — Naive ISO8601 timestamp in Europe/Prague timezone (no offset). See "Timestamp Format" in API description.
     - `collision_mode` (string enum: none|keep_gap|use_gap) — How tasks linked by blocking relations react to the due date change. See behavior notes.
@@ -3625,6 +4057,7 @@ Creates the task description if none exists, or **overwrites** the existing one 
 
 **Behavior notes (non-obvious):**
 - Upsert semantics: first call creates, subsequent call **replaces** the content entirely. Any previous content is lost — not stored in history.
+- Inline files follow `content` whether or not `files` is sent: a file whose anchor stays (as read back, or as a new `data-freelo-uuid` anchor) is kept or attached, a file whose anchor is removed is archived. Plain attachments are kept without `files`; with `files` they are replaced by exactly that list (`[]` removes them all).
 - `files` expects already-uploaded file UUIDs (see `POST /file/upload`). Files already attached to the description may be listed again; any other UUID must be your own fresh upload — a reused, foreign or unknown UUID returns **400** and the description is left unchanged.
 
 **Parameters:**
@@ -3665,6 +4098,7 @@ Closes a task — moves it to the **finished** state.
 - Any running timetracking **on this specific task** is stopped as part of the finish flow.
 - Emits `task_finished` event / webhooks.
 - Requires the caller to be the assignee, author, or a project manager (Role rules). Otherwise `RoleActionForbiddenException` → 403.
+- A task blocked by an unfinished task (a `blocked_by` relation, see `GET /task/{task_id}/relations`) cannot be finished: 403 with the message `Task {task_id} is blocked by a relation.` Finish the blocking task or delete the relation first.
 
 **Parameters:**
 
@@ -3682,6 +4116,7 @@ _Request body_
 **Responses:**
 
 - `200` — Successful response _(schema: `SuccessResponse`)_
+- `403` — The caller may not finish the task, or the task is blocked by an unfinished task. _(schema: `ErrorResponse`)_
 
 ---
 
@@ -3703,6 +4138,7 @@ Moves a task into a different tasklist. Target tasklist may belong to the same o
 - `work_reports_action` decides what happens to existing work reports on cross-project moves: `move_to_target_project` (default) rebinds them, `keep_on_origin_project` leaves them tied to the origin.
 - `custom_fields_action` controls custom-field-value handling when the target project does not have the same custom fields — destructive options (`delete_*`) lose data; `move_to_comments_*` preserves it as a comment.
 - Required field on multi-project: if the caller has no ACL on the source tasklist's project, 403.
+- A **subtask** cannot be moved on its own: it always stays in its parent's tasklist and moves with it. Passing a subtask's ID with any other tasklist returns 400; move the parent task instead. Passing the parent's own tasklist is a no-op.
 
 **Parameters:**
 
@@ -3724,6 +4160,44 @@ _Request body_
 **Responses:**
 
 - `200` — Successful response _(schema: `SuccessResponse`)_
+- `400` — The task is a subtask and the target tasklist is not its parent's tasklist _(schema: `ErrorResponse`)_
+
+---
+
+### `PUT /task/{task_id}/position`
+
+**Move a task or a smart subtask to a position**
+
+`operationId`: `setTaskPosition`
+
+Moves the task to the given place among its active siblings, the others shift.
+
+**Behavior notes:**
+- A task in a to-do list moves among the to-do list's active top-level tasks. This is not an index in
+  `GET /project/{project_id}/tasklist/{tasklist_id}/tasks`, which lists subtasks too.
+- A smart subtask (`type: subtask` in `GET /task/{task_id}/subtasks`, addressed by its `task_id`) moves
+  among the active subtasks of its parent; `tasklist_id` is ignored.
+- A checklist item has no task ID of its own here (404); use `PUT /taskcheck/{taskcheck_id}/position`.
+- A multi-project task sits in several to-do lists. Send the ID of the original task (the one task
+  listings return) and pick the to-do list with `tasklist_id`; without it, the first to-do list you can
+  see is used. The ID of a copy returns 404.
+- `position` is the order, not the placement in the mind map.
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `TaskPosition`
+
+**Responses:**
+
+- `200` — Task moved _(schema: `SuccessResponse`)_
+- `400` — Invalid body, e.g. `position` lower than 1 _(schema: `ErrorResponse`)_
+- `402` — The plan of the project owner has expired _(schema: `ErrorResponse`)_
+- `403` — Two-factor authentication required, or no access to the to-do list _(schema: `ErrorResponse`)_
+- `404` — Task not found, deleted, not accessible, a checklist item, or `tasklist_id` is not a to-do list of the task _(schema: `ErrorResponse`)_
+- `409` — The task is not active _(schema: `ErrorResponse`)_
 
 ---
 
@@ -3790,6 +4264,57 @@ Reverses a prior "assign to project" call by deleting the child task that belong
 - `200` — Task removed from project _(schema: `SuccessResponse`)_
 - `403` — Forbidden
 - `404` — Task or project not found
+
+---
+
+### `DELETE /task/{task_id}/recurrence`
+
+**Cancel task recurrence**
+
+`operationId`: `deleteTaskRecurrence`
+
+Cancels the recurrence of the whole series (see `PUT`); tasks already created stay. A task without
+recurrence is left as is and the call succeeds.
+
+**Responses:**
+
+- `200` — Recurrence cancelled, or there was none _(schema: `SuccessResponse`)_
+- `404` — Task not found, or the original task of its series is not accessible or was deleted _(schema: `ErrorResponse`)_
+
+---
+
+### `PUT /task/{task_id}/recurrence`
+
+**Set task recurrence**
+
+`operationId`: `setTaskRecurrence`
+
+Sets the recurrence of the task, or replaces the current one with the whole new setting. A key that is
+omitted gets its default; it does not keep the stored value. The current setting is in `recurrence` of
+`GET /task/{task_id}`, in the same shape, so it can be sent back with changes.
+
+**Behavior notes:**
+- The recurrence belongs to the series: the original task and every task created from it. Called on a
+  created task, it changes the recurrence of the whole series.
+- A new task (or the reopened one, `only_reactivate_task: true`) is created at midnight of a matching day,
+  and only once the previous task of the series is finished.
+- Weekly without `days_of_week` repeats on the weekday of `date_start`.
+- A series whose original task was deleted (`state: disabled`) cannot be changed here (404).
+- A subtask cannot be recurrent under a recurrent parent and vice versa (409).
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `TaskRecurrenceInput`
+
+**Responses:**
+
+- `200` — Recurrence set _(schema: `TaskRecurrence`)_
+- `400` — Invalid setting, or a key required by `type`, `end_type` or `monthly_yearly_type` is missing _(schema: `ErrorResponse`)_
+- `404` — Task not found, or the original task of its series is not accessible or was deleted _(schema: `ErrorResponse`)_
+- `409` — Another recurrent task on the same subtask branch (`error: recurrency_depth_conflict`) _(schema: `ErrorResponse`)_
 
 ---
 
@@ -4000,6 +4525,96 @@ _Request body (required)_
 
 ---
 
+### `GET /task/{task_id}/tracking-users`
+
+**Get task followers**
+
+`operationId`: `getTaskTrackingUsers`
+
+Returns the users following the task. Followers get notified about changes and new comments on the task.
+
+For a multi-project task only followers from projects you have access to are returned.
+
+**Parameters:**
+
+- `task_id` [path, required] (integer)
+
+**Responses:**
+
+- `200` — Users following the task, ordered by name
+- `404` — Returned when the task does not exist or the caller has no access to it.
+
+---
+
+### `POST /task/{task_id}/tracking-users/add`
+
+**Add task followers**
+
+`operationId`: `addTaskTrackingUsers`
+
+Adds users to the followers of the task. Existing followers are kept.
+
+**Behavior notes:**
+- Users who have no access to the task's tasklist are silently skipped. Check the returned
+  `tracking_users` to see which users actually follow the task.
+- Users who already follow the task are left unchanged.
+- Newly added followers receive a notification.
+- For a multi-project task the returned `tracking_users` lists only followers from projects you have access to.
+- To replace the whole list at once, use `tracking_users_ids` in Edit task (`POST /task/{task_id}`).
+
+**Parameters:**
+
+- `task_id` [path, required] (integer)
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `object`
+- Properties:
+    - `users_ids` **required** (array<integer>) — IDs of users to start following the task.
+
+**Responses:**
+
+- `200` — Users following the task after the change
+- `400` — `users_ids` is missing, empty, has more than 100 items, or contains a value that is not a positive integer
+- `404` — Returned when the task does not exist or the caller has no access to it.
+
+---
+
+### `POST /task/{task_id}/tracking-users/remove`
+
+**Remove task followers**
+
+`operationId`: `removeTaskTrackingUsers`
+
+Removes users from the followers of the task. IDs of users who do not follow the task are ignored.
+
+For a multi-project task, followers from projects you have no access to cannot be removed and are not listed
+in the returned `tracking_users`.
+
+**Parameters:**
+
+- `task_id` [path, required] (integer)
+
+**Request body:**
+
+_Request body (required)_
+
+- Content-Type: `application/json`
+- Schema: `object`
+- Properties:
+    - `users_ids` **required** (array<integer>) — IDs of users to stop following the task.
+
+**Responses:**
+
+- `200` — Users following the task after the change
+- `400` — `users_ids` is missing, empty, has more than 100 items, or contains a value that is not a positive integer
+- `404` — Returned when the task does not exist or the caller has no access to it.
+
+---
+
 ### `DELETE /task/{task_id}/users-time-estimates/{user_id}`
 
 **Remove per-user time estimate**
@@ -4168,13 +4783,14 @@ Paginated list of **finished** (closed) tasks inside a given tasklist. Optionall
 **Behavior notes:**
 - `search_query` is an Elasticsearch-backed fulltext match on the task name; when omitted, all finished tasks in the tasklist are returned (paginated).
 - Active tasks are **not** included — use `/project/{pid}/tasklist/{tid}/tasks` for those.
+- `minutes` and `cost` of each task depend on the caller: the project owner and commanders get the total of all work reports; other users get the sum of their own work reports and the reports shared with them; users not allowed to see work reports (e.g. guests) get `0`. Work on smart subtasks counts towards the parent task.
 
 **Parameters:**
 
 - `tasklist_id` [path, required] (integer)
 - `search_query` [query] (string)
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -4357,7 +4973,7 @@ Clears the user's OOO window. Idempotent — calling on a user who is not OOO re
 - Cleanup flows after a scheduled OOO has elapsed
 
 **Behavior notes:**
-- Same ACL as GET/POST on this path: caller must be the target user or a valid coworker.
+- Same ACL as POST on this path (coworker + verified e-mail domain for another user, otherwise `400`; unknown `user_id` → `404`).
 
 **Parameters:**
 
@@ -4366,6 +4982,8 @@ Clears the user's OOO window. Idempotent — calling on a user who is not OOO re
 **Responses:**
 
 - `200` — Successful response _(schema: `SuccessResponse`)_
+- `400` — The target is another user who is not the caller's coworker, or whose e-mail domain the caller has not verified _(schema: `ErrorResponse`)_
+- `404` — User not found _(schema: `ErrorResponse`)_
 
 ---
 
@@ -4375,15 +4993,15 @@ Clears the user's OOO window. Idempotent — calling on a user who is not OOO re
 
 `operationId`: `getOutOfOffice`
 
-Returns the out-of-office (OOO) period set for the given user, or `null` if they are not currently marked as away.
+Returns the stored out-of-office (OOO) window for the given user — normally ongoing or future — or `null` if none is set. Only one window per user is stored. Elapsed windows are removed by a daily cleanup job, so a window that has just ended may still be returned until it runs.
 
 **Use cases:**
 - Showing OOO badge next to assignees
 - Letting automations re-route assignments while the user is away
 
 **Behavior notes:**
-- The caller must be the **target user themselves** or a valid coworker (share at least one project). Otherwise 404 — the endpoint does **not** differentiate "not found" from "not authorized" to avoid user enumeration.
-- Dates are returned in UTC.
+- The caller may always read their own OOO. Another user's OOO is readable when the target is the caller's coworker (shares an active project the caller owns or is invited to) — the same people whose absence the app shows. Otherwise `400` (a not-a-coworker message). Reading does **not** require a verified e-mail domain; only writing does. A non-existent `user_id` returns `404`.
+- Dates are returned in UTC with a `Z` suffix — an exception to the general "Timestamp Format".
 
 **Parameters:**
 
@@ -4392,6 +5010,8 @@ Returns the out-of-office (OOO) period set for the given user, or `null` if they
 **Responses:**
 
 - `200` — Successful response
+- `400` — The target is another user who is not the caller's coworker _(schema: `ErrorResponse`)_
+- `404` — User not found _(schema: `ErrorResponse`)_
 
 ---
 
@@ -4405,13 +5025,13 @@ Sets or overwrites the out-of-office window for the given user.
 
 **Use cases:**
 - Self-service: user sets their own vacation
-- HR / PM sets a coworker's OOO on their behalf
+- HR / PM sets a coworker's OOO on their behalf (requires a verified e-mail domain, see below)
 
 **Behavior notes:**
-- ACL: caller must be the target user or a valid coworker (same rule as GET).
+- ACL: the caller may always set their own OOO. For another user, both must hold: (1) the target is the caller's coworker (shares an active project the caller owns or is invited to), and (2) the caller has verified the target user's e-mail domain (domain verification, a Business feature). Otherwise `400` (`Domain '…' is not verified`, or a not-a-coworker message). This is stricter than GET, which needs the coworker relation only. Unknown `user_id` → `404`.
 - Calling this on a user who already has an OOO **overwrites** the existing window (not appended).
 - `date_to` must be `>= date_from`, otherwise 400.
-- Dates are stored normalized to UTC.
+- Accepts ISO 8601 with an offset or `Z` (the instant is preserved) or a naive value, read as Europe/Prague. GET returns the window in UTC.
 
 **Parameters:**
 
@@ -4429,6 +5049,8 @@ _Request body (required)_
 **Responses:**
 
 - `200` — Successful response _(schema: `SuccessResponse`)_
+- `400` — The target is another user who is not the caller's coworker, or whose e-mail domain the caller has not verified; or invalid dates (`date_to` before `date_from`, unparsable value) _(schema: `ErrorResponse`)_
+- `404` — User not found _(schema: `ErrorResponse`)_
 
 ---
 
@@ -4452,8 +5074,8 @@ Paginated list of users the authenticated caller shares at least one **active** 
 
 **Parameters:**
 
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
@@ -4479,6 +5101,9 @@ Invites existing users (by `users_ids`) and/or external people (by `emails`) to 
 - When `users_ids` is non-empty, `projects_ids` **must** also be non-empty (you can't invite an existing user to "nothing"). For email-only invitations, `projects_ids` is still required logically because invites target projects.
 - Emails that do not match any existing user trigger **user creation** — the new users are returned in `newly_created_users`. This is the primary way to provision external collaborators.
 - `acl_tasklists` scopes the invitation to a subset of tasklists in the target projects (ACL workers). Omit to grant full project access.
+- Every tasklist in `acl_tasklists` must belong to one of `projects_ids` where the caller is a project manager. A tasklist that does not exist, is deleted or belongs to another project → `400` with message "Tasklist with ID {id} is not in any of projects_ids." and nobody is invited.
+- `acl_tasklists` is not applied to users whose tasklist access cannot be narrowed (the project owner, project managers, business account captains) — they keep full project access.
+- `acl_tasklists` is applied per project: a project from `projects_ids` with none of its tasklists listed gives full access to that project. For a user who already works in a project, the listed tasklists replace their current tasklist access there.
 - The endpoint enforces `api_only_invite=true` internally — plan-limit side effects match the same flow as email-based invites from the UI. Exceeding the account's user-seat plan throws `PlanExceededException` (429/403 depending on context).
 - The `removed_users_from_projects` key in the response is populated only when some ACL adjustment implicitly removed workers (e.g. narrowing tasklist ACLs). It is not used for "deletion" requests.
 
@@ -4489,13 +5114,15 @@ _Request body (required)_
 - Content-Type: `application/json`
 - Schema: `object`
 - Properties:
-    - `projects_ids` **required** (array<integer>)
+    - `projects_ids` **required** (array<integer>) — **Planned:** IDs sent as integer-valued strings (`"123"`) are cast to integers today; they will return `400`.
     - `emails` (array<string<email>>)
-    - `users_ids` (array<integer>)
+    - `users_ids` (array<integer>) — **Planned:** IDs sent as integer-valued strings (`"123"`) are cast to integers today; they will return `400`.
+    - `acl_tasklists` (array<integer>) — Tasklist IDs the invited users get access to. Each must belong to one of `projects_ids` where the caller is a project manager. Omit for full project access. **Planned:** IDs sent as integer-valued strings (`"123"`) are cast to integers today; they will return `400`.
 
 **Responses:**
 
 - `200` — Users invited
+- `400` — Invalid body or a tasklist in `acl_tasklists` outside the caller's `projects_ids` _(schema: `ErrorResponse`)_
 
 ---
 
@@ -4568,7 +5195,7 @@ _Request body (required)_
 - Schema: `object`
 - Properties:
     - `date_reported` (string) — Start timestamp of the work session. Accepts either a full ISO 8601 datetime (`2026-05-08T08:00:00+02:00`) or a date-only string (`2026-05-08`). Datetime form records the exact start moment; date-only defaults to start of day.
-    - `worker_id` (integer)
+    - `worker_id` (integer) — User whose time is logged. Defaults to the caller. Returned as `worker`.
     - `minutes` **required** (integer)
     - `cost` (string) — Currency amount (2 decimal places × 100)
     - `note` (string)
@@ -4589,19 +5216,21 @@ Returns work reports — finalized time entries — filtered by project, user, t
 
 **Use cases:**
 - Time-sheet exports
-- Billing calculations (combine with `currency` filter)
+- Billing calculations
 - Utilization reporting per user
 
 **Behavior notes (non-obvious):**
-- `currency` defaults to `CZK` if not specified — costs are converted to the chosen currency for comparability across projects. Always pass it explicitly if mixing multiple currencies.
-- `with_own_taskless=true` **automatically scopes the query to the caller's own user** — i.e. it implicitly adds caller to `users_ids[]`. If you need all users' taskless reports, you need elevated permissions and a different endpoint (not exposed here).
+- `cost` is always in the currency of the report's project (`cost.currency`). Nothing is converted and reports are not filtered by currency. When summing across projects, group by `cost.currency`.
+- `with_own_taskless=1` **automatically scopes the query to the caller's own user** — i.e. it implicitly adds caller to `users_ids[]`. If you need all users' taskless reports, you need elevated permissions and a different endpoint (not exposed here).
 - `tasks_labels[]` accepts label UUIDs, not names or IDs.
+- Reports from projects where the caller is not allowed to see work reports (e.g. as a guest) are left out. If that applies to every project in scope (`projects_ids[]`, or all the caller's projects when omitted), the response is `403`, also with `with_own_taskless=1`.
 - `date_edited_from` returns reports with `date_edited >= value` — useful for incremental sync.
+- `worker` is the user whose time the report represents (the `worker_id` sent to `POST /task/{task_id}/work-reports`), `author` is the user who logged it, as in the other work report endpoints. Until 2026-11 this endpoint returned the two swapped.
 
 **Parameters:**
 
 - `projects_ids[]` [query] (array<integer>)
-- `users_ids[]` [query] (array<integer>)
+- `users_ids[]` [query] (array<integer>) — Filters by the user whose time the report represents — the `author` field in this response.
 - `tasks_ids[]` [query] (array<integer>)
 - `tasks_labels[]` [query] (array<string<uuid>>) — UUIDs for task labels
 - `date_reported_range[date_from]` [query] (string<date>)
@@ -4609,13 +5238,14 @@ Returns work reports — finalized time entries — filtered by project, user, t
 - `date_add_range[date_from]` [query] (string<date>)
 - `date_add_range[date_to]` [query] (string<date>)
 - `date_edited_from` [query] (string<date>)
-- `with_own_taskless` [query] (integer enum: 0|1) — Include the authenticated user's work reports without an associated task. Automatically filters by the authenticated user. Pass `1` to enable, `0` to disable — string values like `true`/`false` are not accepted and silently fall back to the default. Mutually exclusive with `users_ids[]`.
-- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided.
-- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided.
+- `with_own_taskless` [query] (integer enum: 0|1) — Include the authenticated user's work reports without an associated task. Automatically filters by the authenticated user. Pass `1` to enable, `0` to disable. **Planned:** any other value (`true`, `false`, …) is read as `0` today; it will return `400`. Mutually exclusive with `users_ids[]`.
+- `p` [query] (integer) — Page number (starting from 0). Alias of `page` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
+- `page` [query] (integer) — Page number (starting from 0). Alias of `p` — `p` takes precedence when both are provided. **Planned:** a value that is not an integer is cast today: the leading integer is used (`1,order_by=date_add` and `1.5` are page 1, the rest is ignored), text with no leading number is page 0; it will return `400`. Join query parameters with `&`.
 
 **Responses:**
 
 - `200` — Successful response
+- `403` — The caller is not allowed to see work reports in any project in scope (e.g. a guest) _(schema: `ErrorResponse`)_
 
 ---
 
@@ -4633,7 +5263,6 @@ Permanently removes a work report.
 
 **Behavior notes:**
 - ACL: only the report author or project admin (owner / commander) can delete. Other users get `404`, the same as for a missing report (hiding existence).
-- If the report is tied to a project that has been **marked as invoiced**, the deletion may be refused — invoices freeze underlying reports.
 
 **Parameters:**
 
@@ -4661,7 +5290,6 @@ Updates minutes, cost, date, note, or re-targets the report at a different task.
 **Behavior notes:**
 - `task_id` can be changed to **re-parent** the report to a different task — ACL is re-checked against the new task.
 - ACL rules: the report author and the project owner/commander can edit; other users get `NotFoundException` (hiding existence), also for an empty body.
-- If the report's parent project has been marked as invoiced, edits may be blocked — see `/issued-invoice/{id}/mark-as-invoiced`.
 - Omitted fields keep their stored value. `minutes` must be an integer or an integer-valued
   string; any other value is rejected with `400`, it is never silently stored as `0`.
 
